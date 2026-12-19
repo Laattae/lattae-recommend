@@ -13,16 +13,20 @@ import math
 
 from recommend.candidates.knn import InMemoryKnn
 from recommend.eval.records import FeedEventRecord, RecommendationRunRecord
+from recommend.explain.reasons import Explainer, ExplainSignals, TemplatedExplainer
+from recommend.feed.ranking import _theme_of
 from recommend.feed.types import FeedPreferences, FeedVideo, Reaction
 from recommend.ranker.cf import train_cf
 from recommend.ranker.features import extract, freshness, tag_affinity
 from recommend.ranker.model import train_ltr
+from recommend.realtime.features import RealtimeFeatureStore
 from recommend.training.labels import build_labels, to_implicit_feedback
 
 ALGORITHM_VERSION = "reco-ml-v3"
 _KNN_CANDIDATES = 40
 _CONTENT_CANDIDATES = 40
 _FRESH_CANDIDATES = 30
+_REALTIME_WEIGHT = 0.05  # additive session-recency boost (off unless a store is injected)
 
 
 class V3Ranker:
@@ -36,10 +40,14 @@ class V3Ranker:
         dim: int = 16,
         seed: int = 0,
         cf_iters: int = 80,
+        realtime: RealtimeFeatureStore | None = None,
+        explainer: Explainer | None = None,
     ):
         self._cf_iters = cf_iters
         self.catalog = {v.id: v for v in catalog}
         self.now = now
+        self.realtime = realtime
+        self.explainer = explainer or TemplatedExplainer()
         all_items = list(self.catalog)
         runs_by_id = {r.event_id: r for r in training_runs}
         examples = build_labels(training_runs, training_events)
@@ -103,6 +111,7 @@ class V3Ranker:
     ) -> list[str]:
         exclude = set(history.keys())
         cand = self.candidates(uid, preferences, exclude)
+        rt = self.realtime.user_features(uid) if self.realtime else None
         scored = []
         for fid in cand:
             video = self.catalog.get(fid)
@@ -111,9 +120,40 @@ class V3Ranker:
             cf_score = self.cf.score(uid, fid)
             # position=0 at serving: strips position bias learned at training time.
             prob = self.ltr.prob(extract(cf_score, preferences, video, self.now, 0))
+            if rt is not None:  # optional session-recency boost
+                prob += _REALTIME_WEIGHT * rt.affinity(video)
             scored.append((prob, fid))
         scored.sort(key=lambda s: (-s[0], s[1]))
         return [fid for _, fid in scored[:k]]
+
+    def _tag_match_label(self, preferences: FeedPreferences, video: FeedVideo) -> str | None:
+        selected = {_theme_of(k) for k in preferences.keywords}
+        for tag in video.news_tags:
+            if _theme_of(tag.label) in selected:
+                return tag.label
+        return None
+
+    def explain(self, uid: str, preferences: FeedPreferences, feed_id: str) -> list[str]:
+        """Human-readable reasons for recommending ``feed_id`` to this user."""
+        video = self.catalog.get(feed_id)
+        if video is None:
+            return ["새로운 뉴스"]
+        rt = self.realtime.user_features(uid) if self.realtime else None
+        signals = ExplainSignals(
+            tag_match=self._tag_match_label(preferences, video),
+            cf_affinity=self.cf.score(uid, feed_id),
+            freshness=freshness(video, self.now),
+            realtime_affinity=rt.affinity(video) if rt is not None else 0.0,
+        )
+        return self.explainer.explain(signals)
+
+    def rank_with_reasons(
+        self, preferences: FeedPreferences, history: dict[str, Reaction], uid: str, k: int
+    ) -> list[tuple[str, list[str]]]:
+        return [
+            (fid, self.explain(uid, preferences, fid))
+            for fid in self.rank(preferences, history, uid, k)
+        ]
 
 
 def build_v3_ranker(scenario, k: int):
