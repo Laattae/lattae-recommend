@@ -84,14 +84,50 @@ def _eval_one_seed(seed: int, algo: str, k: int) -> tuple[dict, list[str]]:
     return evaluate(runs, events, catalog_size=len(scenario.catalog)), missing
 
 
+def _run_pg(args) -> int:
+    """Evaluate real logs from PostgreSQL. Data never leaves the host — only metrics print.
+
+    Run this INSIDE the private network:
+        DATABASE_URL=postgresql+psycopg://... uv run python -m recommend.eval --source pg --algo both
+    """
+    import os
+
+    from recommend.eval.datasets import load_from_postgres
+
+    dsn = args.database_url or os.environ.get("DATABASE_URL")
+    if not dsn:
+        print("ERROR: set --database-url or $DATABASE_URL", file=sys.stderr)
+        return 2
+    runs, events = load_from_postgres(dsn)
+    if not runs:
+        print("[주의] feed_recommendation 로그가 0건입니다 (아직 데이터가 안 쌓였을 수 있음).", file=sys.stderr)
+    metrics = evaluate(runs, events)  # coverage needs catalog size; omitted for real logs
+    if args.json:
+        print(json.dumps({k: m.to_dict() for k, m in metrics.items()}, ensure_ascii=False, indent=2))
+    else:
+        print(f"source: PostgreSQL (real logs) · runs={len(runs)} events={len(events)}")
+        print(format_table(metrics) if metrics else "(no runs)")
+        v2k, v3k = "tag-affinity-v2", "reco-ml-v3"
+        if v2k in metrics and v3k in metrics:
+            print("\n성공 기준 판정:")
+            print("\n".join(_check_criteria(metrics[v2k], metrics[v3k])))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="recommend.eval")
     parser.add_argument("--algo", choices=["v2", "v3", "both"], default="v2")
     parser.add_argument("--k", type=int, default=10)
     parser.add_argument("--seed", type=int, default=7)
     parser.add_argument("--seeds", type=str, default=None, help="comma list, e.g. 7,11,23 (averaged)")
+    parser.add_argument("--source", choices=["sim", "pg"], default="sim",
+                        help="sim = offline simulation; pg = real logs from PostgreSQL")
+    parser.add_argument("--database-url", default=None, help="DSN for --source pg (else $DATABASE_URL)")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
+
+    if args.source == "pg":
+        return _run_pg(args)
 
     seeds = [int(s) for s in args.seeds.split(",")] if args.seeds else [args.seed]
     per_seed = []

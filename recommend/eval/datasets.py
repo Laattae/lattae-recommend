@@ -39,10 +39,14 @@ def sample_logs() -> tuple[list[RecommendationRunRecord], list[FeedEventRecord],
     return runs, events, catalog_size
 
 
-def load_from_postgres(dsn: str):  # pragma: no cover - needs a live DB
-    """Read feed_recommendation + feed_event into normalized records.
+def load_from_postgres(dsn: str):
+    """Read feed_recommendation + feed_event (lattae-api V4/V5 schema) into normalized records.
 
-    실인프라 연결 필요: requires the lattae PostgreSQL with the V5 schema. Not run in CI.
+    Column names match the real migrations:
+    - feed_recommendation(event_id, algorithm_version, session_id, items jsonb, metadata jsonb)
+    - feed_event(recommendation_id, feed_id, source, type, watched_seconds, duration_seconds, is_on)
+      watch_ratio is DERIVED as watched_seconds/duration_seconds (there is no watch_ratio column),
+      matching the client's updateReaction() math.
     """
     from sqlalchemy import text
 
@@ -53,35 +57,49 @@ def load_from_postgres(dsn: str):  # pragma: no cover - needs a live DB
     events: list[FeedEventRecord] = []
     with engine.connect() as conn:
         for row in conn.execute(text(
-            "SELECT event_id, algorithm_version, session_id, items, metadata FROM feed_recommendation"
+            "SELECT event_id, algorithm_version, session_id, items, metadata "
+            "FROM feed_recommendation"
         )).mappings():
             runs.append(_map_run(row))
         for row in conn.execute(text(
-            "SELECT recommendation_id, feed_id, source, type, watch_ratio, toggled_on "
+            "SELECT recommendation_id, feed_id, source, type, watched_seconds, duration_seconds, is_on "
             "FROM feed_event WHERE recommendation_id IS NOT NULL"
         )).mappings():
             events.append(_map_event(row))
     return runs, events
 
 
+def _as_obj(value):
+    """feed_* JSONB columns come back as parsed objects (psycopg) or str (fallback)."""
+    import json
+
+    if isinstance(value, (str, bytes)):
+        return json.loads(value)
+    return value
+
+
 def _map_run(row) -> RecommendationRunRecord:
-    items = [RunItem(it["feedId"], it["position"]) for it in (row["items"] or [])]
-    meta = row.get("metadata") or {}
+    items = [RunItem(it["feedId"], it["position"]) for it in (_as_obj(row["items"]) or [])]
+    meta = _as_obj(row["metadata"]) or {}
     return RecommendationRunRecord(
         event_id=str(row["event_id"]),
         algorithm_version=row["algorithm_version"],
         items=items,
-        session_id=str(row.get("session_id")) if row.get("session_id") else None,
+        session_id=str(row["session_id"]) if row["session_id"] else None,
         latency_ms=meta.get("latencyMs"),
     )
 
 
 def _map_event(row) -> FeedEventRecord:
+    watch_ratio = None
+    if row["type"] == "view" and row["watched_seconds"] is not None:
+        duration = row["duration_seconds"] or 1.0
+        watch_ratio = min(1.0, row["watched_seconds"] / max(1.0, duration))
     return FeedEventRecord(
         recommendation_id=str(row["recommendation_id"]),
         feed_id=row["feed_id"],
         source=row["source"],
         type=row["type"],
-        watch_ratio=row.get("watch_ratio"),
-        on=bool(row.get("toggled_on", True)),
+        watch_ratio=watch_ratio,
+        on=bool(row["is_on"]) if row["is_on"] is not None else True,
     )
