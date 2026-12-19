@@ -1,0 +1,50 @@
+{
+  "view_new": {
+    "seenAt": 1766102400000,
+    "watchRatio": 0.5,
+    "skipped": false,
+    "liked": false,
+    "saved": false,
+    "updatedAt": 1766102400000
+  },
+  "view_skip": {
+    "seenAt": 1766102400000,
+    "watchRatio": 0.05,
+    "skipped": true,
+    "liked": false,
+    "saved": false,
+    "updatedAt": 1766102400000
+  },
+  "view_keeps_max": {
+    "seenAt": 1766102400000,
+    "watchRatio": 0.8,
+    "skipped": false,
+    "liked": false,
+    "saved": false,
+    "updatedAt": 1766102400000
+  },
+  "like_on": {
+    "seenAt": 1766102400000,
+    "watchRatio": 0,
+    "skipped": false,
+    "liked": true,
+    "saved": false,
+    "updatedAt": 1766102400000
+  },
+  "save_off_preserves_like": {
+    "seenAt": 1766102400000,
+    "watchRatio": 0.3,
+    "skipped": false,
+    "liked": true,
+    "saved": false,
+    "updatedAt": 1766102400000
+  },
+  "view_null_seconds": {
+    "seenAt": 1766102400000,
+    "watchRatio": 0,
+    "skipped": true,
+    "liked": false,
+    "saved": false,
+    "updatedAt": 1766102400000
+  }
+}

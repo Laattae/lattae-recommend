@@ -1,0 +1,11 @@
+{
+  "_comment": "Shared updateReaction() fixtures. now=1766102400000. Golden from real ranking.ts.",
+  "cases": [
+    { "name": "view_new", "previous": null, "video": { "id": "v1", "articleId": "a1", "durationSeconds": 10 }, "action": { "type": "view", "watchedSeconds": 5 }, "now": 1766102400000 },
+    { "name": "view_skip", "previous": null, "video": { "id": "v1", "articleId": "a1", "durationSeconds": 10 }, "action": { "type": "view", "watchedSeconds": 0.5 }, "now": 1766102400000 },
+    { "name": "view_keeps_max", "previous": { "seenAt": 1000, "watchRatio": 0.8, "skipped": false, "liked": false, "saved": false, "updatedAt": 1000 }, "video": { "id": "v1", "articleId": "a1", "durationSeconds": 10 }, "action": { "type": "view", "watchedSeconds": 1 }, "now": 1766102400000 },
+    { "name": "like_on", "previous": null, "video": { "id": "v1", "articleId": "a1", "durationSeconds": 10 }, "action": { "type": "like", "on": true }, "now": 1766102400000 },
+    { "name": "save_off_preserves_like", "previous": { "seenAt": 1000, "watchRatio": 0.3, "skipped": false, "liked": true, "saved": true, "updatedAt": 1000 }, "video": { "id": "v1", "articleId": "a1", "durationSeconds": 10 }, "action": { "type": "save", "on": false }, "now": 1766102400000 },
+    { "name": "view_null_seconds", "previous": null, "video": { "id": "v1", "articleId": "a1", "durationSeconds": 10 }, "action": { "type": "view", "watchedSeconds": null }, "now": 1766102400000 }
+  ]
+}

@@ -1,0 +1,29 @@
+[project]
+name = "lattae-recommend"
+version = "0.1.0"
+description = "Recommendation service for lattae"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "fastapi>=0.118,<1",
+    "uvicorn[standard]>=0.37,<1",
+    "psycopg[binary]>=3.2",
+    "pydantic-settings>=2.7",
+    "sqlalchemy>=2",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "httpx>=0.28"]
+
+[project.scripts]
+lattae-recommend = "recommend.main:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["recommend"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

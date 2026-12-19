@@ -1,0 +1,222 @@
+{
+  "cold_start_freshness": [
+    {
+      "feedId": "v01",
+      "articleId": "a01",
+      "score": 0.8668778997501816,
+      "reasons": [
+        "새로운 뉴스"
+      ],
+      "exploration": false
+    },
+    {
+      "feedId": "v02",
+      "articleId": "a02",
+      "score": 0.751477293075286,
+      "reasons": [
+        "새로운 뉴스"
+      ],
+      "exploration": false
+    },
+    {
+      "feedId": "v03",
+      "articleId": "a03",
+      "score": 0.6514390575310556,
+      "reasons": [
+        "새로운 뉴스"
+      ],
+      "exploration": false
+    },
+    {
+      "feedId": "v04",
+      "articleId": "a04",
+      "score": 0.5647181220077593,
+      "reasons": [
+        "새로운 뉴스"
+      ],
+      "exploration": false
+    },
+    {
+      "feedId": "v05",
+      "articleId": "a05",
+      "score": 0.4895416595569531,
+      "reasons": [
+        "새로운 주제 둘러보기"
+      ],
+      "exploration": true
+    },
+    {
+      "feedId": "v06",
+      "articleId": "a06",
+      "score": 0.42437284567695,
+      "reasons": [
+        "새로운 뉴스"
+      ],
+      "exploration": false
+    },
+    {
+      "feedId": "v07",
+      "articleId": "a07",
+      "score": 0.36787944117144233,
+      "reasons": [
+        "새로운 뉴스"
+      ],
+      "exploration": false
+    }
+  ],
+  "holdings_direct_indirect_heldtheme": [
+    {
+      "feedId": "v01",
+      "articleId": "a01",
+      "score": 6.866877899750182,
+      "reasons": [
+        "보유 종목 관련 뉴스"
+      ],
+      "exploration": false
+    },
+    {
+      "feedId": "v02",
+      "articleId": "a02",
+      "score": 3.3278794411714423,
+      "reasons": [
+        "보유 종목의 반도체장비 관련 뉴스"
+      ],
+      "exploration": false
+    },
+    {
+      "feedId": "v03",
+      "articleId": "a03",
+      "score": 1.6668778997501816,
+      "reasons": [
+        "새로운 뉴스"
+      ],
+      "exploration": false
+    },
+    {
+      "feedId": "v04",
+      "articleId": "a04",
+      "score": 0.8668778997501816,
+      "reasons": [
+        "새로운 뉴스"
+      ],
+      "exploration": false
+    }
+  ],
+  "behavior_and_exposure": [
+    {
+      "feedId": "v02",
+      "articleId": "a02",
+      "score": 3.101428571039836,
+      "reasons": [
+        "최근 관심을 보인 주제"
+      ],
+      "exploration": false
+    },
+    {
+      "feedId": "v03",
+      "articleId": "a03",
+      "score": 0.8668778997501816,
+      "reasons": [
+        "새로운 뉴스"
+      ],
+      "exploration": false
+    },
+    {
+      "feedId": "v01",
+      "articleId": "a01",
+      "score": -0.6743232598886584,
+      "reasons": [
+        "최근 관심을 보인 주제"
+      ],
+      "exploration": false
+    }
+  ],
+  "diversity_offset_exclude_recent": [
+    {
+      "feedId": "v04",
+      "articleId": "a04",
+      "score": 0.751477293075286,
+      "reasons": [
+        "새로운 뉴스"
+      ],
+      "exploration": false
+    },
+    {
+      "feedId": "v05",
+      "articleId": "a05",
+      "score": 0.6514390575310556,
+      "reasons": [
+        "새로운 주제 둘러보기"
+      ],
+      "exploration": true
+    },
+    {
+      "feedId": "v01",
+      "articleId": "a01",
+      "score": 0.8668778997501816,
+      "reasons": [
+        "새로운 뉴스"
+      ],
+      "exploration": false
+    },
+    {
+      "feedId": "v06",
+      "articleId": "a06",
+      "score": 0.5647181220077593,
+      "reasons": [
+        "새로운 뉴스"
+      ],
+      "exploration": false
+    }
+  ],
+  "interest_keywords_nfkc": [
+    {
+      "feedId": "v01",
+      "articleId": "a01",
+      "score": 3.5668778997501818,
+      "reasons": [
+        "관심 주제 관련 뉴스"
+      ],
+      "exploration": false
+    },
+    {
+      "feedId": "v02",
+      "articleId": "a02",
+      "score": 2.3668778997501816,
+      "reasons": [
+        "관심 주제 관련 뉴스"
+      ],
+      "exploration": false
+    },
+    {
+      "feedId": "v03",
+      "articleId": "a03",
+      "score": 0.8668778997501816,
+      "reasons": [
+        "새로운 뉴스"
+      ],
+      "exploration": false
+    }
+  ],
+  "limit_exceeds_pool": [
+    {
+      "feedId": "v01",
+      "articleId": "a01",
+      "score": 0.8668778997501816,
+      "reasons": [
+        "새로운 뉴스"
+      ],
+      "exploration": false
+    },
+    {
+      "feedId": "v02",
+      "articleId": "a02",
+      "score": 0.751477293075286,
+      "reasons": [
+        "새로운 뉴스"
+      ],
+      "exploration": false
+    }
+  ],
+  "exclude_all_empty": []
+}
