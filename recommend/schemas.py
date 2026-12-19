@@ -56,6 +56,9 @@ class OptionsModel(BaseModel):
     offset: int = 0
     exclude: list[str] = Field(default_factory=list)
     recent: list[str] = Field(default_factory=list)
+    uid: str | None = None
+    abTest: bool = False
+    v3Share: float = 0.5
 
 
 class RecommendRequest(BaseModel):
@@ -76,5 +79,6 @@ class RankedItem(BaseModel):
 
 
 class RecommendResponse(BaseModel):
-    algorithmVersion: str
+    algorithmVersion: str  # the algorithm actually served
+    assignedVariant: str  # the A/B assignment (may differ if v3 model not loaded -> fallback)
     items: list[RankedItem]

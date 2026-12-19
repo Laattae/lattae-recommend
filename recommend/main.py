@@ -6,6 +6,10 @@ from recommend.settings import Settings
 app = FastAPI(title="lattae-recommend", version="0.1.0")
 app.include_router(router)
 
+# Optional trained v3 ranker. Built offline from logs + catalog and registered here (or in a
+# startup hook). None in environments without training data -> API falls back to v2.
+app.state.v3_ranker = None
+
 
 def main() -> None:
     import uvicorn

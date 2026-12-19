@@ -133,8 +133,8 @@ def evaluate(
 
 
 _ROWS = [
-    ("runs", "runs", "{:d}"),
-    ("exposed_items", "exposed", "{:d}"),
+    ("runs", "runs", "{:.0f}"),
+    ("exposed_items", "exposed", "{:.0f}"),
     ("ctr", "CTR", "{:.3f}"),
     ("completion_rate", "completionRate", "{:.3f}"),
     ("avg_watch_ratio", "avgWatchRatio", "{:.3f}"),

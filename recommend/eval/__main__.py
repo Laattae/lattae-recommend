@@ -51,32 +51,56 @@ def _check_criteria(v2, v3) -> list[str]:
     return lines
 
 
+def _average(per_seed: list[dict]) -> dict:
+    """Average a list of {algo: Metrics} dicts field-by-field (for stable reporting)."""
+    from dataclasses import fields
+
+    from recommend.eval.metrics import Metrics
+
+    algos = per_seed[0].keys()
+    out = {}
+    numeric = [f.name for f in fields(Metrics) if f.name != "algorithm_version"]
+    for algo in algos:
+        acc = {name: sum(d[algo].to_dict()[name] for d in per_seed) / len(per_seed) for name in numeric}
+        out[algo] = Metrics(algorithm_version=algo, **acc)
+    return out
+
+
+def _eval_one_seed(seed: int, algo: str, k: int) -> tuple[dict, list[str]]:
+    scenario = build_scenario(seed=seed)
+    runs, events, missing = [], [], []
+    if algo in ("v2", "both"):
+        r, e = simulate_eval(make_v2_ranker(scenario, k), V2, scenario, k=k)
+        runs += r
+        events += e
+    if algo in ("v3", "both"):
+        v3 = make_v3_ranker(scenario, k)
+        if v3 is None:
+            missing.append(V3)
+        else:
+            r, e = simulate_eval(v3, V3, scenario, k=k)
+            runs += r
+            events += e
+    return evaluate(runs, events, catalog_size=len(scenario.catalog)), missing
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="recommend.eval")
     parser.add_argument("--algo", choices=["v2", "v3", "both"], default="v2")
     parser.add_argument("--k", type=int, default=10)
     parser.add_argument("--seed", type=int, default=7)
+    parser.add_argument("--seeds", type=str, default=None, help="comma list, e.g. 7,11,23 (averaged)")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
 
-    scenario = build_scenario(seed=args.seed)
-    runs, events = [], []
-    missing = []
-
-    if args.algo in ("v2", "both"):
-        r, e = simulate_eval(make_v2_ranker(scenario, args.k), V2, scenario, k=args.k)
-        runs += r
-        events += e
-    if args.algo in ("v3", "both"):
-        v3 = make_v3_ranker(scenario, args.k)
-        if v3 is None:
-            missing.append(V3)
-        else:
-            r, e = simulate_eval(v3, V3, scenario, k=args.k)
-            runs += r
-            events += e
-
-    metrics = evaluate(runs, events, catalog_size=len(scenario.catalog))
+    seeds = [int(s) for s in args.seeds.split(",")] if args.seeds else [args.seed]
+    per_seed = []
+    missing: list[str] = []
+    for seed in seeds:
+        m, miss = _eval_one_seed(seed, args.algo, args.k)
+        per_seed.append(m)
+        missing = miss
+    metrics = _average(per_seed) if len(per_seed) > 1 else per_seed[0]
 
     if args.json:
         print(json.dumps({k: m.to_dict() for k, m in metrics.items()}, ensure_ascii=False, indent=2))
