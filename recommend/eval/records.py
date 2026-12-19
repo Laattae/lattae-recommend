@@ -32,6 +32,9 @@ class RecommendationRunRecord:
     session_id: str | None = None
     uid: str | None = None
     latency_ms: float | None = None
+    # Input preferences captured at decision time (feed_recommendation.preferences in V5);
+    # used by v3 LTR training to reconstruct features. Opaque to metrics.
+    preferences: object | None = None
 
 
 @dataclass(frozen=True)

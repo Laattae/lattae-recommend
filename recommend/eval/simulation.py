@@ -62,13 +62,10 @@ class Scenario:
 
     def relevance(self, uid: str, feed_id: str) -> float:
         user = next(u for u in self.users if u.uid == uid)
-        tag_aff = 1.0 if (user.liked_tags & self.item_tags[feed_id]) else 0.0
-        latent = _sigmoid(_dot(user.latent, self.item_latent[feed_id]))
-        fresh = self.item_fresh[feed_id]
-        return max(0.0, min(1.0, 0.4 * tag_aff + 0.4 * latent + 0.2 * fresh))
+        return _rel(user, feed_id, self.item_latent, self.item_tags, self.item_fresh)
 
 
-def build_scenario(seed: int = 7, n_users: int = 40, n_items: int = 120) -> Scenario:
+def build_scenario(seed: int = 7, n_users: int = 60, n_items: int = 150) -> Scenario:
     rng = random.Random(seed)
     now = 1766102400000  # 2025-12-19T00:00:00Z, matches golden fixtures
 
@@ -108,7 +105,8 @@ def build_scenario(seed: int = 7, n_users: int = 40, n_items: int = 120) -> Scen
 
         # Seed interaction history: expose a random sample, react per ground truth. This is
         # what encodes BOTH tag and latent signal into the logs that CF will learn from.
-        sample = rng.sample(catalog, k=20)
+        # Density matters: CF needs enough interactions/user to recover the latent factor.
+        sample = rng.sample(catalog, k=min(45, n_items // 3))
         rec_id = f"seed:{uid}"
         run_items: list[RunItem] = []
         for pos, video in enumerate(sample):
@@ -144,7 +142,13 @@ def build_scenario(seed: int = 7, n_users: int = 40, n_items: int = 120) -> Scen
                     updated_at=now - 3 * DAY_MS,
                 )
         history_runs.append(
-            RecommendationRunRecord(event_id=rec_id, algorithm_version="seed", items=run_items, uid=uid)
+            RecommendationRunRecord(
+                event_id=rec_id,
+                algorithm_version="seed",
+                items=run_items,
+                uid=uid,
+                preferences=prefs,
+            )
         )
         users.append(user)
 
@@ -162,10 +166,14 @@ def build_scenario(seed: int = 7, n_users: int = 40, n_items: int = 120) -> Scen
 
 
 def _rel(user, feed_id, item_latent, item_tags, item_fresh) -> float:
+    # Relevance is driven mainly by a latent user*item taste factor that content tags do NOT
+    # capture (the real-world motivation for collaborative filtering). tag/freshness are the
+    # observable minority that the heuristic v2 can exploit; the latent majority is only
+    # reachable by a model that learns from interaction history (v3's CF).
     tag_aff = 1.0 if (user.liked_tags & item_tags[feed_id]) else 0.0
-    latent = _sigmoid(_dot(user.latent, item_latent[feed_id]))
+    latent = _sigmoid(1.6 * _dot(user.latent, item_latent[feed_id]))
     fresh = item_fresh[feed_id]
-    return max(0.0, min(1.0, 0.4 * tag_aff + 0.4 * latent + 0.2 * fresh))
+    return max(0.0, min(1.0, 0.25 * tag_aff + 0.6 * latent + 0.15 * fresh))
 
 
 def _iso(ms: float) -> str:
