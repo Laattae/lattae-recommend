@@ -1,4 +1,6 @@
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, HTTPException, Request
+
+from recommend.catalog import CatalogUnavailable
 
 from recommend.experiment import V2, V3, assign_variant
 from recommend.feed.ranking import recommend
@@ -29,6 +31,24 @@ def feed_recommendations(request: RecommendRequest, http: Request) -> RecommendR
     payload = request.model_dump()
     opts = payload["options"]
 
+    catalog_version = None
+    if payload["items"]:
+        items = [video_from_dict(v) for v in payload["items"]]
+        stocks = [stock_from_dict(s) for s in payload["stocks"]]
+    else:
+        source = getattr(http.app.state, "catalog", None)
+        if source is None:
+            items, stocks = [], [stock_from_dict(s) for s in payload["stocks"]]
+        else:
+            try:
+                catalog = source.get()
+            except CatalogUnavailable as error:
+                raise HTTPException(status_code=503, detail="feed catalog unavailable") from error
+            items, stocks, catalog_version = catalog.items, catalog.stocks, catalog.version
+    hidden = set(opts.get("excludeFeedIds", []))
+    if hidden:
+        items = [v for v in items if v.id not in hidden]
+
     assigned = (
         assign_variant(opts["uid"], opts["v3Share"])
         if (opts["abTest"] and opts.get("uid"))
@@ -37,20 +57,21 @@ def feed_recommendations(request: RecommendRequest, http: Request) -> RecommendR
     v3_ranker = getattr(http.app.state, "v3_ranker", None)
 
     if assigned == V3 and v3_ranker is not None:
-        served, items = _serve_v3(v3_ranker, payload, opts)
+        served, ranked = _serve_v3(v3_ranker, payload, opts, hidden)
     else:
-        served, items = _serve_v2(payload, opts)
+        served, ranked = _serve_v2(items, stocks, payload, opts)
 
-    return RecommendResponse(algorithmVersion=served, assignedVariant=assigned, items=items)
+    return RecommendResponse(
+        algorithmVersion=served, assignedVariant=assigned, items=ranked, catalogVersion=catalog_version
+    )
 
 
-def _serve_v2(payload: dict, opts: dict) -> tuple[str, list[RankedItem]]:
-    items = [video_from_dict(v) for v in payload["items"]]
+def _serve_v2(items: list, stocks: list, payload: dict, opts: dict) -> tuple[str, list[RankedItem]]:
     by_id = {v.id: v for v in items}
     recent = [by_id[i] for i in opts.get("recent", []) if i in by_id]
     ranked = recommend(
         items,
-        [stock_from_dict(s) for s in payload["stocks"]],
+        stocks,
         preferences_from_dict(payload["preferences"]),
         history_from_dict(payload["history"]),
         now=opts.get("now"),
@@ -72,11 +93,11 @@ def _serve_v2(payload: dict, opts: dict) -> tuple[str, list[RankedItem]]:
     ]
 
 
-def _serve_v3(ranker, payload: dict, opts: dict) -> tuple[str, list[RankedItem]]:
+def _serve_v3(ranker, payload: dict, opts: dict, hidden: set[str]) -> tuple[str, list[RankedItem]]:
     prefs = preferences_from_dict(payload["preferences"])
     history = history_from_dict(payload["history"])
     k = opts.get("limit") or 10
-    pairs = ranker.rank_with_reasons(prefs, history, opts["uid"], k)
+    pairs = [p for p in ranker.rank_with_reasons(prefs, history, opts["uid"], k) if p[0] not in hidden]
     items = []
     for position, (feed_id, reasons) in enumerate(pairs):
         video = ranker.catalog.get(feed_id)

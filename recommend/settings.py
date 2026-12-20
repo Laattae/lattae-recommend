@@ -18,3 +18,6 @@ class Settings(BaseSettings):
     host: str = "0.0.0.0"
     port: int = Field(default=8000, ge=1, le=65535)
     default_limit: int = Field(default=20, ge=1, le=200)
+    # Feed catalog.json used when a request omits items. Empty -> requests must carry items.
+    catalog_url: str = ""
+    catalog_ttl_seconds: float = Field(default=60.0, gt=0, le=3600)

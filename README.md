@@ -162,6 +162,9 @@ uv run lattae-recommend
 
 - `GET /health` → `{"status": "ok"}`
 - `POST /feed/recommendations` → server-side feed ranking. Body: `{items, stocks, preferences, history, options}` (see `recommend/schemas.py`). Returns the ranked slate with `algorithmVersion`.
+  - **Server catalog**: omit `items` and the service ranks over `CATALOG_URL` (the same `catalog.json` the app and admin read), cached for `CATALOG_TTL_SECONDS` with ETag revalidation. A failed refresh keeps serving the last good catalog; if none was ever loaded the endpoint returns 503. The response carries `catalogVersion` (SHA-256 of the catalog body).
+  - `options.excludeFeedIds` removes feed ids (operator-hidden videos) before ranking.
+  - In production lattae-api calls this from `POST /api/me/feed/ranking` with the user's uid from the Firebase token; the service has no ingress (Infra `deploy/k8s/lattae/templates/recommend.yaml`).
 - `GET /docs` → interactive OpenAPI docs
 
 ## Feed ranking (`tag-affinity-v2`)

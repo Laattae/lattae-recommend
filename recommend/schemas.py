@@ -54,7 +54,9 @@ class OptionsModel(BaseModel):
     now: float | None = None
     limit: int | None = None
     offset: int = 0
-    exclude: list[str] = Field(default_factory=list)
+    exclude: list[str] = Field(default_factory=list)  # article ids already shown
+    # Feed ids never to return (e.g. hidden by operators). Applied before ranking.
+    excludeFeedIds: list[str] = Field(default_factory=list)
     recent: list[str] = Field(default_factory=list)
     uid: str | None = None
     abTest: bool = False
@@ -62,7 +64,8 @@ class OptionsModel(BaseModel):
 
 
 class RecommendRequest(BaseModel):
-    items: list[VideoModel]
+    # Omit (or send []) to rank over the server-side catalog (CATALOG_URL).
+    items: list[VideoModel] = Field(default_factory=list)
     stocks: list[StockModel] = Field(default_factory=list)
     preferences: PreferencesModel = Field(default_factory=PreferencesModel)
     history: dict[str, ReactionModel] = Field(default_factory=dict)
@@ -82,3 +85,5 @@ class RecommendResponse(BaseModel):
     algorithmVersion: str  # the algorithm actually served
     assignedVariant: str  # the A/B assignment (may differ if v3 model not loaded -> fallback)
     items: list[RankedItem]
+    # SHA-256 of the server catalog body when the server catalog was used; None for request items.
+    catalogVersion: str | None = None
