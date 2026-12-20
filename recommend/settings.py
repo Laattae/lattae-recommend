@@ -20,4 +20,6 @@ class Settings(BaseSettings):
     default_limit: int = Field(default=20, ge=1, le=200)
     # Feed catalog.json used when a request omits items. Empty -> requests must carry items.
     catalog_url: str = ""
+    # Public metadata already filtered by API publication and playback policy.
+    youtube_catalog_url: str = ""
     catalog_ttl_seconds: float = Field(default=60.0, gt=0, le=3600)
