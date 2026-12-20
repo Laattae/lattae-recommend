@@ -9,6 +9,9 @@ ranking request: when a request omits ``items``, the service ranks over this cat
   catalog was ever loaded does the service report it unavailable (HTTP 503).
 - ``version`` is the SHA-256 of the raw response body, so the client can log which catalog a
   ranking came from.
+
+``MixedCatalogSource`` adds the API's public YouTube snapshot to these native candidates.
+External refresh failures drop the external snapshot rather than serving stale publication state.
 """
 
 from __future__ import annotations
@@ -16,6 +19,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import re
 import threading
 import time
 import urllib.error
@@ -123,3 +127,58 @@ class CatalogSource:
                 log.warning("catalog refresh failed, serving cached version: %s", type(error).__name__)
                 self._checked_at = self._clock()
             return self._catalog
+
+
+class MixedCatalogSource:
+    """Add only currently public YouTube candidates to the native catalog.
+
+    The external snapshot is memory-only and expires after a TTL. Unlike the native
+    catalog, external entries are dropped on refresh failure to avoid keeping videos
+    which may have been hidden or withdrawn by the API.
+    """
+
+    def __init__(
+        self,
+        native: CatalogSource,
+        youtube_url: str,
+        ttl_seconds: float = 60.0,
+        fetch: Fetcher | None = None,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._native = native
+        self._youtube_url = youtube_url
+        self._ttl = ttl_seconds
+        self._fetch = fetch or (lambda url, etag: http_fetch(url, etag, timeout=2.0))
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._youtube: Catalog | None = None
+        self._checked_at = float("-inf")
+
+    def get(self) -> Catalog:
+        native = self._native.get()
+        with self._lock:
+            if self._clock() - self._checked_at >= self._ttl:
+                try:
+                    result = self._fetch(self._youtube_url, None)
+                    if result.status != 200:
+                        raise ValueError("public YouTube catalog requires a complete response")
+                    data = json.loads(result.body)
+                    if not isinstance(data, dict) or not isinstance(data.get("items"), list):
+                        raise ValueError("public YouTube catalog requires an items array")
+                    for item in data["items"]:
+                        video_id = item.get("youtubeVideoId") if isinstance(item, dict) else None
+                        if (not isinstance(video_id, str) or not re.fullmatch(r"[A-Za-z0-9_-]{11}", video_id)
+                            or item.get("provider") != "youtube" or item.get("id") != "youtube-" + video_id
+                            or item.get("articleId") != "youtube:" + video_id):
+                            raise ValueError("public YouTube video identity is invalid")
+                    self._youtube = parse_catalog(result.body)
+                except Exception as error:
+                    self._youtube = None
+                    log.warning("public YouTube catalog unavailable; native candidates only: %s", type(error).__name__)
+                self._checked_at = self._clock()
+            if self._youtube is None:
+                return native
+            native_ids = {video.id for video in native.items}
+            items = native.items + [video for video in self._youtube.items if video.id not in native_ids]
+            version = hashlib.sha256((native.version + ":" + self._youtube.version).encode()).hexdigest()
+            return Catalog(version=version, items=items, stocks=native.stocks)

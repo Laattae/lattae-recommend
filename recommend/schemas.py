@@ -85,5 +85,5 @@ class RecommendResponse(BaseModel):
     algorithmVersion: str  # the algorithm actually served
     assignedVariant: str  # the A/B assignment (may differ if v3 model not loaded -> fallback)
     items: list[RankedItem]
-    # SHA-256 of the server catalog body when the server catalog was used; None for request items.
+    # Digest of the server candidate snapshot (combined when YouTube is enabled); None for request items.
     catalogVersion: str | None = None
