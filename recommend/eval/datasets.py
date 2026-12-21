@@ -57,7 +57,7 @@ def load_from_postgres(dsn: str):
     events: list[FeedEventRecord] = []
     with engine.connect() as conn:
         for row in conn.execute(text(
-            "SELECT event_id, algorithm_version, session_id, items, metadata "
+            "SELECT event_id, algorithm_version, session_id, uid, preferences, items, metadata "
             "FROM feed_recommendation"
         )).mappings():
             runs.append(_map_run(row))
@@ -81,11 +81,23 @@ def _as_obj(value):
 def _map_run(row) -> RecommendationRunRecord:
     items = [RunItem(it["feedId"], it["position"]) for it in (_as_obj(row["items"]) or [])]
     meta = _as_obj(row["metadata"]) or {}
+    # uid + preferences are needed by v3 training (per-user CF, tag_affinity feature). They are
+    # optional in the row mapping so sample fixtures / older queries without them still work.
+    uid = row["uid"] if "uid" in row.keys() and row["uid"] is not None else None
+    preferences = None
+    if "preferences" in row.keys() and row["preferences"] is not None:
+        from recommend.feed.types import preferences_from_dict
+
+        prefs_obj = _as_obj(row["preferences"])
+        if isinstance(prefs_obj, dict):
+            preferences = preferences_from_dict(prefs_obj)
     return RecommendationRunRecord(
         event_id=str(row["event_id"]),
         algorithm_version=row["algorithm_version"],
         items=items,
         session_id=str(row["session_id"]) if row["session_id"] else None,
+        uid=str(uid) if uid is not None else None,
+        preferences=preferences,
         latency_ms=meta.get("latencyMs"),
     )
 
