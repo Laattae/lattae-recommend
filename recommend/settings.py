@@ -18,6 +18,10 @@ class Settings(BaseSettings):
     host: str = "0.0.0.0"
     port: int = Field(default=8000, ge=1, le=65535)
     default_limit: int = Field(default=20, ge=1, le=200)
+    # Train the reco-ml-v3 ranker from DB logs at startup and register it for A/B serving.
+    # Off by default so tests and local runs never touch a database; prod sets it true together
+    # with a real DATABASE_URL (schema `app`).
+    v3_training_enabled: bool = False
     # Feed catalog.json used when a request omits items. Empty -> requests must carry items.
     catalog_url: str = ""
     # Public metadata already filtered by API publication and playback policy.
