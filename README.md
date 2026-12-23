@@ -1,230 +1,74 @@
 # lattae-recommend
 
-Recommendation service for lattae. FastAPI HTTP service that serves the feed ranking
-server-side. It currently runs `tag-affinity-v2` — a faithful port of the client ranker
-in lattae-app — as the baseline, to be evolved into a server-side ML ranker without
-changing the API contract.
+**라때의 피드 추천 서비스(FastAPI).** 보유 종목과 시청 이력으로 뉴스 영상의 순서를 정한다.
 
-## 아키텍처 & 데이터 플로우 (Architecture & Data Flow)
+라때는 보유 종목이 급하게 움직이면 바로 알리고, 그 이유를 근거와 함께 설명하는 서비스다. 전체 구조는 [조직 소개](https://github.com/Laattae)에 있다.
 
-> 범례 — **실선/박스**: 로컬에서 실제 구현·실행·테스트됨. **점선(주황)**: 어댑터/인터페이스만
-> 있고 실인프라 연결 필요(ES·Flink/Redis·Ollama). 모든 다이어그램은 GitHub에서 자동 렌더링됩니다.
+## 지금 상태
 
-### 1) 전체 구조 — 무엇이 어디에 사는가
+| 버전 | 방식 | 상태 |
+| --- | --- | --- |
+| `tag-affinity-v2` | 보유 종목, 태그, 반응, 최신성을 더한 규칙 점수 | **사용자에게 적용** |
+| `reco-ml-v3` | 협업 필터링(BPR) + 순위 학습(LTR) | 운영에서 시작할 때 학습해 등록만 한다. **사용자에게는 내보내지 않는다** |
 
-추천은 **온라인 서빙**, **오프라인 학습**, **평가** 세 경로로 나뉘고, 그 사이를 **로그(PostgreSQL)**
-가 잇습니다. 사용자의 행동 로그가 곧 학습 데이터가 되는 **피드백 루프**가 핵심입니다.
+v3를 아직 쓰지 않는 까닭은 실제 사용 기록이 적기 때문이다. 시뮬레이션에서 v3의 클릭률은 v2보다 약 2% 높았지만 목표(+10%)에는 못 미쳤다. [순위 계산과 평가](docs/ranking.md) · [ADR 0037](https://github.com/Laattae/.github/blob/main/adr/0037-server-side-recommendation.md)
 
-```mermaid
-flowchart TB
-  subgraph CLIENT["lattae-app 클라이언트"]
-    APP["Web / PWA 피드"]
-  end
-  subgraph CORE["core 노드 (온라인)"]
-    API["Spring API"]
-    REC["lattae-recommend (FastAPI)"]
-    V2["tag-affinity-v2 (휴리스틱 포팅)"]
-    V3["reco-ml-v3 (CF + LTR)"]
-  end
-  PG[("PostgreSQL<br/>feed_recommendation · feed_event")]
-  subgraph OFFLINE["오프라인 학습/평가 (batch)"]
-    TRN["training: 로그 → 라벨셋"]
-    MODEL["CF(BPR) + LTR 랭커"]
-    EVAL["eval: CTR·완료율·coverage·p95"]
-  end
-  subgraph INFRA["실인프라 (어댑터만 · 연결 필요)"]
-    ES[("Elasticsearch kNN")]
-    RT[("Flink / Redis 실시간 피처")]
-    LLM["Ollama 설명 LLM"]
-  end
-
-  APP -->|"추천 요청"| API
-  API --> REC
-  REC --> V2
-  REC -->|"A/B 배정"| V3
-  APP -->|"노출·클릭·시청"| API
-  API -->|"로그 적재"| PG
-  PG -->|"학습 데이터"| TRN
-  TRN --> MODEL
-  MODEL -->|"모델 로드"| V3
-  PG -->|"평가"| EVAL
-  V3 -. 후보검색 .-> ES
-  V3 -. 세션피처 .-> RT
-  V3 -. 왜추천 .-> LLM
-
-  classDef infra stroke-dasharray:5 5,stroke:#e67e22;
-  class ES,RT,LLM infra;
-```
-
-### 2) 온라인 서빙 흐름 — 요청 한 번에 벌어지는 일
-
-A/B 배정으로 v2(휴리스틱) 또는 v3(ML)를 고르고, v3 모델이 없으면 **v2로 우아하게 폴백**합니다.
-응답 후 사용자의 반응이 다시 로그로 돌아가 다음 학습에 반영됩니다.
-
-```mermaid
-sequenceDiagram
-  participant U as Web / PWA
-  participant API as Spring API
-  participant R as lattae-recommend
-  participant V3 as V3Ranker
-  U->>API: 추천 요청 (uid, 선호, 이력)
-  API->>R: POST /feed/recommendations
-  R->>R: A/B 배정 (assign_variant)
-  alt v3 모델 로드됨 & v3 배정
-    R->>V3: rank(선호, 이력, uid)
-    V3->>V3: 후보 생성 → 피처 → LTR 점수 → 설명
-    V3-->>R: Top-N + 추천 사유
-  else v2 (기본 또는 폴백)
-    R->>R: tag-affinity-v2 랭킹
-  end
-  R-->>API: {algorithmVersion, items[]}
-  API-->>U: 개인화 피드
-  U->>API: 노출 / 클릭 / 시청 이벤트
-  API->>API: feed_event 기록 (피드백 루프)
-```
-
-### 3) reco-ml-v3 내부 — 후보생성 → 랭킹 → 설명
+## 어떻게 도나
 
 ```mermaid
 flowchart LR
-  REQ["요청: uid · 선호 · 이력"] --> CAND
-  subgraph CAND["① 후보 생성"]
-    KNN["CF kNN (warm)"]
-    CON["콘텐츠 태그 (cold)"]
-    FRE["최신성 (cold)"]
-  end
-  CAND --> FEAT["② 피처: cf · tag · freshness · position"]
-  FEAT --> SCORE["③ LTR 점수화 (serve position=0)"]
-  SCORE --> TOPN["④ Top-N 선택"]
-  TOPN --> EXP["⑤ 설명 생성 (사유)"]
-  EXP --> OUT["추천 결과 + 왜 추천"]
+    app[lattae-app] --> api[lattae-api] -->|사용자 · 보유 종목 · 이력| rec[lattae-recommend]
+    cat[영상 목록 · YouTube 목록] --> rec
+    rec -->|순위와 추천 사유| api --> app
+    app -->|노출 · 시청 · 좋아요| api --> pg[(PostgreSQL)]
+    pg -.학습 · 평가.-> rec
 ```
 
-### 4) 오프라인 학습 파이프라인 — 로그가 모델이 되기까지
+인터넷에 열지 않고 lattae-api만 부른다. 이 서비스가 멈추면 앱이 같은 규칙(v2)으로 순서를 정한다.
 
-로그는 **노출(impression) 슬롯 단위로 라벨링**되고 position을 함께 보존해 **편향 보정**에 씁니다.
-CF는 BPR로 잠재 취향을 학습하고, LTR은 **교차적합(cross-fit)**으로 누수 없이 가중치를 학습합니다.
+## 신경 쓴 점
 
-```mermaid
-flowchart LR
-  PG[("feed_recommendation<br/>+ feed_event")] -->|"build_labels"| L["라벨셋<br/>(노출 슬롯 · position)"]
-  L -->|"to_implicit_feedback"| FB["positives (uid, item, 신뢰도)"]
-  FB -->|"BPR"| CF["CF 임베딩"]
-  L -->|"cross-fit"| LTR["LTR 로지스틱<br/>(cf · tag · fresh · pos)"]
-  CF --> V3["V3Ranker"]
-  LTR --> V3
-```
+- **앱과 서버의 순위가 같다.** v2는 앱의 TypeScript 코드를 옮긴 것이다. 실제 TypeScript를 돌린 결과와 점수를 1e-9까지 맞춰 보는 테스트가 있다.
+- **노출된 것만 분모로 센다.** 추천했지만 화면에 나오지 않은 영상은 클릭률 계산에서 뺀다.
+- **위치 편향을 보정한다.** 위에 있어서 눌린 것과 좋아서 눌린 것을 나눠 학습한다.
 
-> **데이터 출처 두 가지** — 실제 수치는 `datasets.load_from_postgres`(위 PG 경로, 실로그)에서,
-> 인프라 없는 개발 환경에서는 `recommend/eval/simulation.py`의 **오프라인 시뮬레이션**(위치 편향
-> 클릭 모델 + 잠재 CF 신호)에서 나옵니다. 지금까지 공개된 v2/v3 비교 수치는 모두 **시뮬레이션** 기준입니다.
-
-## Stack
-
-- Python 3.13, managed with [uv](https://docs.astral.sh/uv/)
-- FastAPI + Uvicorn
-- SQLAlchemy 2 + psycopg 3 (shares the lattae PostgreSQL)
-- pydantic-settings for configuration
-
-## Layout
+## 구조
 
 ```
 recommend/
-  main.py             FastAPI app + `lattae-recommend` entry point
-  settings.py         env-backed configuration
-  db.py               SQLAlchemy engine / session helpers (for upcoming ES/PG wiring)
-  schemas.py          API request/response models
-  api/routes.py       HTTP routes
-  feed/
-    types.py          domain types (mirror lattae-app src/feed/types.ts)
-    ranking.py        tag-affinity-v2 ranker (port of ranking.ts)
-tests/
-  test_ranking_golden.py   TS↔Python parity tests
-  test_api.py              endpoint tests
-  golden/                  shared fixtures + generator + golden outputs
+  main.py          FastAPI 앱
+  api/             HTTP 경로
+  feed/            v2 순위(ranking.py)
+  training/        사용 기록 → 학습 데이터
+  ranker/          협업 필터링(cf.py), 순위 학습(model.py)
+  candidates/      후보 찾기
+  pipeline/v3.py   v3 전체 흐름
+  eval/            클릭률 · 완료율 · 다양성 · 지연 평가
+tests/golden/      앱(TypeScript)과 결과를 맞춰 보는 기준
 ```
 
-## Setup
+Elasticsearch, Redis, Ollama를 쓰는 부분은 연결 코드만 있고 운영에는 붙이지 않았다.
 
-```bash
-cp .env.example .env        # adjust DATABASE_URL etc.
+## 실행
+
+Python 3.13과 [uv](https://docs.astral.sh/uv/)가 필요하다.
+
+```sh
+cp .env.example .env
 uv sync --extra dev
+uv run lattae-recommend       # 문서: /docs
 ```
 
-## Run
+## 테스트와 평가
 
-```bash
-uv run lattae-recommend
-# or: uv run uvicorn recommend.main:app --reload
+```sh
+uv run pytest                                                 # Node 없이 돈다
+uv run python -m recommend.eval --algo both --seeds 7,11,23   # v2와 v3 비교(시뮬레이션)
+node --experimental-strip-types tests/golden/gen_golden.mjs   # 앱의 순위 코드를 바꿨을 때 기준 다시 만들기
 ```
 
-## Endpoints
+## 더 보기
 
-- `GET /health` → `{"status": "ok"}`
-- `POST /feed/recommendations` → server-side feed ranking. Body: `{items, stocks, preferences, history, options}` (see `recommend/schemas.py`). Returns the ranked slate with `algorithmVersion`.
-  - **Server catalog**: omit `items` and the service ranks over `CATALOG_URL` (the same `catalog.json` the app and admin read), cached for `CATALOG_TTL_SECONDS` with ETag revalidation. A failed native refresh keeps the last good native catalog; if none was ever loaded the endpoint returns 503.
-  - **YouTube candidates**: also set `YOUTUBE_CATALOG_URL` to `http://lattae-api:8080/api/feed/youtube` in the cluster. Public YouTube candidates are combined with the native catalog before v2 ranking, so reels do not silently lose external videos when using server recommendations. This endpoint already applies publication and playback policy; the recommender needs no YouTube API key. The memory-only external snapshot shares the catalog TTL (60 seconds by default). A successful empty response removes previously public videos, and a failed or malformed refresh drops external candidates while retaining native recommendations. `catalogVersion` identifies the combined snapshot. Hidden IDs are excluded from both sources before ranking.
-  - `options.excludeFeedIds` removes feed ids (operator-hidden videos) before ranking.
-  - In production lattae-api calls this from `POST /api/me/feed/ranking` with the user's uid from the Firebase token; the service has no ingress (Infra `deploy/k8s/lattae/templates/recommend.yaml`).
-- `GET /docs` → interactive OpenAPI docs
-
-## Feed ranking (`tag-affinity-v2`)
-
-`recommend/feed/ranking.py` is a **line-for-line port** of lattae-app's
-`src/feed/ranking.ts`, so the server reproduces the exact ordering the client produced
-at decision time. It is the groundwork for evolving the heuristic ranker into a
-server-side ML ranker (candidate retrieval via ES kNN, CF embeddings) without changing
-the API contract.
-
-### Golden parity tests
-
-`tests/golden/gen_golden.mjs` runs the **real TypeScript** `recommend()`/`updateReaction()`
-over shared fixtures and writes `golden*.json`. The Python tests assert byte-for-byte
-parity against those outputs (scores match to 1e-9).
-
-```bash
-# Regenerate golden after changing ranking.ts (Node >= 22, no build step):
-node --experimental-strip-types tests/golden/gen_golden.mjs
-```
-
-## reco-ml-v3 pipeline (roadmap P2-b → P3-c)
-
-Server-side ML ranker that evolves the heuristic without changing the API contract:
-
-- `recommend/training/` (P2-b) — logs → labeled dataset (`build_labels`, carries position
-  for bias correction) → implicit-feedback positives for CF.
-- `recommend/ranker/` (P3-a) — BPR collaborative filtering (`cf.py`) + logistic learning-to-rank
-  (`model.py`) over `[cf, tag, freshness, position]`; cross-fit to avoid CF leakage, with a
-  non-negative CF-weight constraint and position-bias correction (serve with position=0).
-- `recommend/candidates/` (P3-a) — `InMemoryKnn` (used) + `ElasticsearchKnn` adapter (needs ES).
-- `recommend/realtime/` (P3-b) — session-recency feature store (`InMemoryFeatureStore`;
-  `RedisFeatureStore` needs Flink/Redis).
-- `recommend/explain/` (P3-b) — `TemplatedExplainer` + `OllamaExplainer` (LLM, needs Ollama).
-- `recommend/pipeline/v3.py` — `V3Ranker` ties it together.
-- `recommend/experiment.py` + API (P3-c) — sticky A/B assignment; `/feed/recommendations`
-  serves v3 when a model is registered at `app.state.v3_ranker`, else falls back to v2.
-
-### Evaluation harness
-
-`recommend/eval/` computes CTR, completionRate, likeRate, saveRate, avgWatchRatio, coverage,
-p95 latency with lattae-api's impression-based denominator. Source is an **offline simulation**
-(position-biased click model + a latent CF factor); real-log numbers come from
-`datasets.load_from_postgres` (needs the lattae DB).
-
-```bash
-uv run python -m recommend.eval                       # v2 baseline
-uv run python -m recommend.eval --algo both --seeds 7,11,23   # v2 vs v3, averaged
-```
-
-Honest result on the simulation (averaged over seeds): v3 modestly beats v2 (CTR +2%,
-completionRate +0.7pt, coverage +5pt) and consistently improves avg-relevance@10 every seed,
-but does NOT hit the aggressive business targets (+10% CTR / +5pt completion); p95 latency
-rises (15→35ms base; server ML vs client heuristic) yet stays well under 100ms. CF's direct
-ranking lift is small because the latent factor is only weakly recoverable from the limited
-simulated logs — the gain should grow with real interaction volume.
-
-## Test
-
-```bash
-uv run pytest        # golden parity + ML pipeline + API tests (no Node needed)
-```
+- [아키텍처와 데이터 흐름](docs/architecture.md)
+- [순위 계산: v2와 v3](docs/ranking.md)
+- [API](docs/api.md)
